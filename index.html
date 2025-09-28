@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>تواصل - Tawasul</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body {
+  margin: 0;
+  font-family: "Segoe UI", Arial, sans-serif;
+  background-color: #0f1117;
+  color: #f1f1f1;
+  text-align: center;
+  overflow-x: hidden;
+}
+body.light { background-color: #fff; color: #222; }
+header, section { padding: 20px; transition: transform 0.5s ease, opacity 0.5s ease; }
+h1 { color: #4cafef; margin-bottom: 10px; font-size: 1.8em; }
+p { font-size: 1.1em; max-width: 90%; margin: 0 auto 20px; line-height: 1.5; }
+a.button, button {
+  background-color: #4cafef; color: #fff; padding: 15px 25px;
+  border-radius: 12px; font-size: 1.1em; border: none; cursor: pointer;
+  text-decoration: none; transition: 0.2s;
+  display: inline-block; margin: 10px 0;
+}
+a.button:hover, button:hover { background-color: #0078ff; }
+
+#languageSelector {
+  position: fixed;
+  top: 15px;
+  right: 15px;
+  font-size: 1em;
+  padding: 5px;
+  border-radius: 5px;
+  z-index: 1000;
+}
+
+#toggleMode {
+  position: fixed;
+  top: 55px;  /* صار تحت زر اللغة */
+  right: 15px;
+  font-size: 1.2em;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  background-color: #4cafef;
+  color: #fff;
+  border: none;
+  z-index: 1000;
+}
+
+.hidden { display: none; opacity: 0; transform: translateX(100%); }
+.active { display: block; opacity: 1; transform: translateX(0); }
+
+.actions { display: flex; justify-content: center; gap: 15px; margin: 20px 0; flex-wrap: wrap; }
+.action-box { background-color: #1a1d24; border: 1px solid #4cafef; border-radius: 12px; padding: 20px; width: 45%; max-width: 220px; cursor: pointer; transition: transform 0.1s, background-color 0.3s, color 0.3s; font-size: 1.1em; }
+.action-box:hover { background-color: #4cafef; color: #fff; transform: translateY(-3px); }
+.action-box span { font-size: 2em; display: block; margin-bottom: 10px; }
+.action-box:active { transform: scale(0.95); }
+
+video { width: 90%; max-width: 400px; border-radius: 12px; margin-bottom: 15px; }
+.output { font-size: 1.1em; background-color: #1a1d24; padding: 15px; border-radius: 12px; border: 1px solid #4cafef; min-width: 180px; margin-bottom: 20px; white-space: pre-line; word-wrap: break-word; }
+
+body.light .action-box { background-color: #f2f2f2; border-color: #0078ff; color: #222; }
+body.light .action-box:hover { background-color: #0078ff; color: #fff; }
+body.light .output { background-color: #f2f2f2; border-color: #0078ff; color: #222; }
+
+#closeApp {
+  position: fixed;
+  top: 15px;
+  left: 15px;
+  background: none;
+  color: red;
+  font-size: 2em;
+  font-weight: bold;
+  border: none;
+  cursor: pointer;
+  z-index: 9999;
+  display: none;
+}
+
+/* متجاوب */
+@media (max-width: 768px){ .action-box{width:60%;} video{max-width:300px;} }
+@media (max-width: 480px){ .action-box{width:80%;font-size:1em;} h1{font-size:1.5em;} p{font-size:1em;} }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+</head>
+<body>
+
+<button id="closeApp">X</button>
+<select id="languageSelector"><option value="ar">العربي</option><option value="en">English</option></select>
+<button id="toggleMode"></button>
+
+<header id="introPage" class="active">
+  <h1></h1>
+  <p></p>
+  <a href="#" class="button" id="goToTranslate"></a>
+</header>
+
+<section id="translatePage" class="hidden">
+  <h1></h1>
+  <div class="actions">
+    <div class="action-box" id="speechToText"><span>🎤</span></div>
+    <div class="action-box" id="signToText"><span>🤏</span></div>
+    <div class="action-box" id="textToSign"><span>✍️</span></div>
+  </div>
+  <video id="camera" autoplay playsinline></video>
+  <div class="output" id="translatedText"></div>
+  <a href="#" class="button" id="backToIntro"></a>
+</section>
+
+<script>
+const body=document.body,
+toggleModeBtn=document.getElementById("toggleMode"),
+languageSelector=document.getElementById("languageSelector"),
+closeAppBtn=document.getElementById("closeApp"),
+introPage=document.getElementById("introPage"),
+translatePage=document.getElementById("translatePage"),
+goToTranslate=document.getElementById("goToTranslate"),
+backToIntro=document.getElementById("backToIntro"),
+speechToText=document.getElementById("speechToText"),
+signToText=document.getElementById("signToText"),
+textToSign=document.getElementById("textToSign"),
+translatedText=document.getElementById("translatedText"),
+cameraElement=document.getElementById("camera");
+
+let currentLang="ar", cameraInstance=null, recognition=null;
+
+const translations={
+ar:{
+ nightMode:"🌙",dayMode:"☀️",
+ introTitle:"تواصل - Tawasul",
+ introDesc:'مشروع "تواصل" يحوّل الكلام المنطوق إلى لغة إشارة ونصوص، والعكس، لدعم التواصل الشامل بين الجميع.',
+ startButton:"ابدأ الترجمة",
+ pageTitle:"صفحة الترجمة",
+ speechToText:"من كلام إلى نص",
+ signToText:"من إشارة إلى نص (عن الكاميرا)",
+ textToSign:"من كتابة نص إلى إشارة",
+ textPlaceholder:"📋 النص سيظهر هنا",
+ backButton:"عودة إلى صفحة المشروع",
+ gestures:{hi:"مرحباً ✋",thanks:"شكراً 🤏",ok:"حسناً 👌",unknown:"إشارة غير معروفة"}
+},
+en:{
+ nightMode:"🌙",dayMode:"☀️",
+ introTitle:"Tawasul - Communication",
+ introDesc:'The "Tawasul" project converts spoken words to sign language and text, and vice versa, to support inclusive communication.',
+ startButton:"Start Translation",
+ pageTitle:"Translation Page",
+ speechToText:"Speech to Text",
+ signToText:"Sign to Text (Camera)",
+ textToSign:"Text to Sign",
+ textPlaceholder:"📋 Text will appear here",
+ backButton:"Back to Project Page",
+ gestures:{hi:"Hello ✋",thanks:"Thank you 🤏",ok:"OK 👌",unknown:"Unknown gesture"}
+}
+};
+
+function updateTexts(){
+  const t=translations[currentLang];
+  toggleModeBtn.textContent = body.classList.contains("light") ? t.dayMode : t.nightMode;
+  introPage.querySelector("h1").textContent = t.introTitle;
+  introPage.querySelector("p").textContent = t.introDesc;
+  goToTranslate.textContent = t.startButton;
+  translatePage.querySelector("h1").textContent = t.pageTitle;
+  speechToText.innerHTML = "🎤 "+t.speechToText;
+  signToText.innerHTML = "🤏 "+t.signToText;
+  textToSign.innerHTML = "✍️ "+t.textToSign;
+  translatedText.textContent = t.textPlaceholder;
+  backToIntro.textContent = t.backButton;
+}
+
+languageSelector.onchange = () => { currentLang = languageSelector.value; updateTexts(); };
+toggleModeBtn.onclick = () => { body.classList.toggle("light"); updateTexts(); };
+updateTexts();
+
+// الانتقال بين الصفحات
+goToTranslate.onclick = e => { e.preventDefault(); introPage.classList.remove("active"); introPage.classList.add("hidden"); translatePage.classList.remove("hidden"); setTimeout(()=>translatePage.classList.add("active"),10); closeAppBtn.style.display="block"; };
+backToIntro.onclick = e => { e.preventDefault(); stopAllMedia(); translatePage.classList.remove("active"); setTimeout(()=>{translatePage.classList.add("hidden"); introPage.classList.remove("hidden"); setTimeout(()=>introPage.classList.add("active"),10); closeAppBtn.style.display="none";},500); };
+
+// إيقاف كل شيء
+function stopAllMedia(){
+  if(cameraInstance){cameraInstance.stop();cameraInstance=null; cameraElement.srcObject=null;}
+  if(recognition){recognition.stop(); recognition=null;}
+}
+
+// أزرار الترجمة
+speechToText.onclick = () => {
+  stopAllMedia();
+  recognition=new(window.SpeechRecognition||window.webkitSpeechRecognition)();
+  recognition.lang=currentLang==="ar"?"ar-SA":"en-US";
+  recognition.start();
+  recognition.onresult=e=>{translatedText.textContent="📝 "+e.results[0][0].transcript.trim();};
+  recognition.onerror=e=>{translatedText.textContent="❌ Error: "+e.error;};
+};
+
+signToText.onclick = async () => {
+  stopAllMedia();
+  translatedText.textContent = currentLang==="ar"?"📷 الكاميرا تعمل...":"📷 Camera active...";
+  const hands=new Hands({locateFile:file=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+  hands.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:0.7,minTrackingConfidence:0.5});
+  hands.onResults(results=>{
+    if(results.multiHandLandmarks && results.multiHandLandmarks.length>0){
+      const landmarks=results.multiHandLandmarks[0];
+      const gesture=recognizeGesture(landmarks);
+      translatedText.textContent="📝 "+gesture;
+    } else translatedText.textContent=translations[currentLang].gestures.unknown;
+  });
+  cameraInstance=new Camera(cameraElement,{onFrame:async()=>await hands.send({image:cameraElement}),width:640,height:480});
+  cameraInstance.start();
+};
+
+textToSign.onclick = () => {
+  stopAllMedia();
+  const text = prompt(currentLang==="ar"?"اكتب النص لترجمته إلى إشارة:":"Enter text to convert to sign language:");
+  translatedText.textContent = text ? "🤟 "+text : translations[currentLang].gestures.unknown;
+};
+
+function recognizeGesture(landmarks){
+  const t=translations[currentLang].gestures;
+  const thumbTip=landmarks[4],indexTip=landmarks[8],middleTip=landmarks[12];
+  const openPalm = indexTip.y<landmarks[6].y && middleTip.y<landmarks[10].y;
+  const distanceThumbIndex=Math.hypot(thumbTip.x-indexTip.x,thumbTip.y-indexTip.y);
+  if(openPalm) return t.hi;
+  if(distanceThumbIndex<0.1) return t.thanks;
+  if(distanceThumbIndex<0.1 && middleTip.y<landmarks[10].y) return t.ok;
+  return t.unknown;
+}
+
+// زر الإغلاق
+closeAppBtn.onclick = () => {
+  if(confirm(currentLang==="ar"?"هل تريد إغلاق البرنامج؟":"Do you want to close the app?")){
+    stopAllMedia();
+    body.innerHTML="";
+  }
+};
+</script>
+
+</body>
+</html>
